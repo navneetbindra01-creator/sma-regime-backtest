@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SMA Regime Backtester</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">SMA</div>
+        <div>
+          <h1>Regime Backtester</h1>
+          <p class="subtitle">Long-only · close prices</p>
+        </div>
+      </div>
+
+      <form id="config-form" autocomplete="off">
+        <section class="panel">
+          <h2>Instrument</h2>
+          <label class="field">
+            <span>Ticker(s)</span>
+            <input name="tickers" type="text" value="XLE" placeholder="XLE or AZN.L BP.L" required />
+            <small>Yahoo symbols. Space or comma separated for multiple.</small>
+          </label>
+          <div class="row">
+            <label class="field">
+              <span>Start date</span>
+              <input name="start_date" type="date" value="2026-01-01" required />
+            </label>
+            <label class="field">
+              <span>End date</span>
+              <input name="end_date" type="date" value="2026-04-01" required />
+            </label>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>Capital &amp; costs</h2>
+          <div class="row">
+            <label class="field">
+              <span>Capital / position</span>
+              <input name="initial_capital_per_position" type="number" min="1" step="any" value="10000" required />
+            </label>
+            <label class="field">
+              <span>Commission / order</span>
+              <input name="commission_per_order" type="number" min="0" step="any" value="3" required />
+            </label>
+          </div>
+          <label class="check">
+            <input name="whole_shares_only" type="checkbox" checked />
+            <span>Whole shares only</span>
+          </label>
+        </section>
+
+        <section class="panel">
+          <h2>Strategy</h2>
+          <div class="row">
+            <label class="field">
+              <span>Fast SMA (days)</span>
+              <input name="sma_fast" type="number" min="1" step="1" value="20" required />
+            </label>
+            <label class="field">
+              <span>Slow SMA (days)</span>
+              <input name="sma_slow" type="number" min="2" step="1" value="50" required />
+            </label>
+          </div>
+          <label class="field">
+            <span>Max days since crossover</span>
+            <input name="max_days_since_cross" type="number" min="1" step="1" value="60" required />
+            <small>Trade only while days-since-cross is less than this.</small>
+          </label>
+          <div class="row">
+            <label class="field">
+              <span>Re-entry band (%)</span>
+              <input name="reentry_band_pct" type="number" min="0.1" max="100" step="0.1" value="2" required />
+            </label>
+            <label class="field">
+              <span>Spike exit vs SMA20 (%)</span>
+              <input name="spike_pct" type="number" min="0.1" max="100" step="0.1" value="5" />
+              <small>Manual override when auto is off. Rare stretch above SMA20.</small>
+            </label>
+          </div>
+          <label class="check">
+            <input name="auto_spike" type="checkbox" checked />
+            <span>Auto-calculate spike % (rare SMA20 stretch days / 12 months)</span>
+          </label>
+          <label class="field" style="margin-top:0.5rem">
+            <span>Max rare events / 12 months</span>
+            <input name="spike_max_events_per_year" type="number" min="1" step="1" value="3" />
+            <small>Higher N → lower spike %. XLE often ~7–8% at N=3.</small>
+          </label>
+        </section>
+
+        <div class="actions">
+          <button type="submit" id="run-btn" class="btn primary">Run backtest</button>
+          <button type="button" id="reset-btn" class="btn ghost">Reset defaults</button>
+        </div>
+        <p id="form-status" class="status" role="status"></p>
+      </form>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h2 id="results-title">Results</h2>
+          <p id="results-meta" class="muted">Configure parameters and run a backtest.</p>
+        </div>
+        <div id="kpi-strip" class="kpi-strip hidden"></div>
+      </header>
+
+      <section id="empty-state" class="empty">
+        <div class="empty-card">
+          <h3>Ready when you are</h3>
+          <p>Enter a ticker, set capital, SMAs, regime window, re-entry band and spike %, then run.</p>
+          <ul>
+            <li>Bullish regime: SMA fast crosses above SMA slow</li>
+            <li>Entries only while days-since-cross &lt; max</li>
+            <li>Spike (close ≥ SMA20 + auto/manual %): sell 50% day 1, remainder day 2</li>
+            <li>Auto spike = rare stretch above SMA20 (~N times per 12 months)</li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="results" class="results hidden">
+        <div class="cards" id="summary-cards"></div>
+
+        <div class="chart-grid">
+          <div class="card">
+            <div class="card-head">
+              <h3>Price &amp; SMAs</h3>
+              <select id="ticker-select" class="select"></select>
+            </div>
+            <canvas id="price-chart" height="120"></canvas>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h3>Equity curve</h3>
+            </div>
+            <canvas id="equity-chart" height="120"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Trade log</h3>
+            <span id="trade-count" class="badge"></span>
+          </div>
+          <div class="table-wrap">
+            <table id="trades-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Ticker</th>
+                  <th>Side</th>
+                  <th>Reason</th>
+                  <th>Price</th>
+                  <th>Qty</th>
+                  <th>Notional</th>
+                  <th>Commission</th>
+                  <th>Realized P&amp;L</th>
+                  <th>Days since cross</th>
+                  <th>Notes</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>Per-instrument summary</h3></div>
+          <div class="table-wrap">
+            <table id="summary-table">
+              <thead>
+                <tr>
+                  <th>Ticker</th>
+                  <th>Initial</th>
+                  <th>Final</th>
+                  <th>Return %</th>
+                  <th>Realized P&amp;L</th>
+                  <th>MTM P&amp;L</th>
+                  <th>Fees</th>
+                  <th>Orders</th>
+                  <th>Round trips</th>
+                  <th>Spike %</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
