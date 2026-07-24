@@ -22,6 +22,12 @@ This tool answers those with simple, transparent rules:
 
 **Auto spike (default):** look at the prior ~12 months of daily % of close above SMA20, and pick a threshold that occurs only a few times a year (configurable). For a name like **XLE**, that often lands around **7–8%**.
 
+## Platform
+
+Local web UI: configure ticker, capital, costs, and strategy parameters, then run a backtest with charts, equity curve, and a full trade log.
+
+![SMA Regime Backtester web UI](screenshot/backtester.png)
+
 ## Strategy rules (detail)
 
 1. Compute **SMA20** and **SMA50** from close prices.
